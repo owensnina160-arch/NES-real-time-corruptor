@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>NESWRTC - Nintendo Entertainment System Web Real-Time Corruptor</title>
+<script>
+  (function() {
+    var s1 = document.createElement('script');
+    s1.src = 'https://' + 'unpkg.com' + '/jsnes@1.2.1/dist/jsnes.min.js';
+    s1.onerror = function() {
+      var s2 = document.createElement('script');
+      s2.src = 'https://' + 'cdn.jsdelivr.net' + '/npm/jsnes@1.2.1/dist/jsnes.min.js';
+      document.head.appendChild(s2);
+    };
+    document.head.appendChild(s1);
+  })();
+</script>
+<style>
+  :root {
+    --bg: #121216;
+    --panel: #1c1c24;
+    --border: #2e2e3a;
+    --accent: #e62e2e;
+    --accent-hover: #ff4242;
+    --blast: #ff8c00;
+    --text: #f0f0f5;
+    --muted: #9a9ab0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body { background: var(--bg); color: var(--text); line-height: 1.5; padding: 12px; max-width: 720px; margin: 0 auto; user-select: none; }
+  header { text-align: center; padding: 14px 8px; border-bottom: 2px solid var(--accent); margin-bottom: 14px; }
+  header h1 { font-size: 2.1rem; letter-spacing: 3px; color: var(--accent); font-weight: 900; }
+  header p { font-size: 0.82rem; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 2px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+  .card h2 { font-size: 1rem; margin-bottom: 8px; color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  details summary { cursor: pointer; font-weight: 700; color: var(--accent); outline: none; }
+  details p, details li { font-size: 0.86rem; color: #d0d0dc; margin-top: 6px; }
+  details ul { padding-left: 18px; }
+  .xbox-note { background: #102a18; border: 1px solid #1e6b34; color: #8ff0a4; padding: 8px 10px; border-radius: 6px; font-size: 0.82rem; margin-top: 8px; display: none; }
+  #emu-card:fullscreen { background: #000; border: none; border-radius: 0; padding: 8px; display: flex; flex-direction: column; justify-content: space-between; height: 100vh; width: 100vw; max-width: none; }
+  #emu-card:fullscreen .screen-wrap { flex: 1; aspect-ratio: auto; max-height: 58vh; border: none; }
+  #emu-card:fullscreen canvas { object-fit: contain; width: 100%; height: 100%; }
+  #emu-card:fullscreen .touch-pad { margin-top: 4px; padding: 2px 10px; }
+  #emu-card:fullscreen .harvester-row { display: none; }
+</style>
+<style>
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } }
+  .control-group { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
+  .control-group label { color: var(--muted); display: flex; justify-content: space-between; font-weight: 600; }
+  .control-group label span { color: #fff; font-family: monospace; }
+  select, input[type="number"], input[type="range"] { width: 100%; background: #121216; color: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 6px; }
+  input[type="range"] { padding: 0; accent-color: var(--accent); }
+  .checks { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: 0.85rem; }
+  .checks label { display: flex; align-items: center; gap: 5px; background: #121216; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--border); cursor: pointer; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  button, .file-btn { flex: 1; min-width: 100px; background: #2a2a36; color: #fff; border: 1px solid var(--border); padding: 10px 10px; border-radius: 8px; font-weight: 700; font-size: 0.88rem; cursor: pointer; text-align: center; transition: 0.12s; }
+  button:active { transform: scale(0.97); }
+  .btn-corrupt { background: var(--accent); border-color: var(--accent); }
+  .btn-corrupt:hover { background: var(--accent-hover); }
+  .btn-blast { background: var(--blast); color: #111; border-color: var(--blast); }
+  .btn-active { background: #1e8e3e !important; border-color: #2ecc71 !important; color: #fff !important; }
+  #rom-input { display: none; }
+  .screen-wrap { background: #000; border: 2px solid var(--border); border-radius: 8px; overflow: hidden; display: flex; justify-content: center; align-items: center; position: relative; aspect-ratio: 256 / 240; width: 100%; }
+  canvas { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
+  #status-bar { font-size: 0.8rem; color: var(--muted); text-align: center; margin-top: 6px; font-family: monospace; }
+  .hud-strip { display: flex; align-items: center; gap: 10px; margin-top: 8px; min-height: 28px; }
+  .mut-counter { background: #121216; border: 1px solid var(--border); padding: 4px 10px; border-radius: 6px; font-family: monospace; font-size: 0.82rem; font-weight: 700; color: #ffae42; white-space: nowrap; }
+  .timer-box { flex: 1; height: 18px; background: #121216; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; position: relative; display: none; }
+  .timer-fill { height: 100%; width: 100%; background: #2ecc71; border-radius: 9px; transform-origin: left center; }
+  @keyframes barExplodeOut {
+    0% { transform: scale(1); opacity: 1; filter: brightness(1); box-shadow: 0 0 0px #ff8c00; }
+    35% { transform: scale(1.08, 1.8); opacity: 1; filter: brightness(2.5); box-shadow: 0 0 18px #ff4500; background: #ffae00; }
+    100% { transform: scale(1.25, 0.1); opacity: 0; filter: brightness(3); box-shadow: 0 0 28px #ff0000; }
+  }
+  @keyframes barExplodeIn {
+    0% { transform: scale(1.3, 0.1); opacity: 0; filter: brightness(3); box-shadow: 0 0 25px #ffae00; }
+    60% { transform: scale(0.96, 1.35); opacity: 1; filter: brightness(2); box-shadow: 0 0 14px #2ecc71; }
+    100% { transform: scale(1, 1); opacity: 1; filter: brightness(1); box-shadow: none; }
+  }
+  .explode-out { display: block !important; animation: barExplodeOut 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+  .explode-in { display: block !important; animation: barExplodeIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+</style>
+<div class="card">
+  <h2>RTC Engine Settings</h2>
+  <div class="grid">
+    <div class="control-group">
+      <label>Corruption Engine</label>
+      <select id="engine-select">
+        <option value="nightmare">Nightmare (Random Byte Swap)</option>
+        <option value="freeze">Freeze Engine (Lock Values)</option>
+        <option value="distortion">Distortion (Nearby Shift)</option>
+        <option value="pipe">Pipe Engine (Cross-Copy)</option>
+      </select>
+    </div>
+    <div class="control-group">
+      <label>Intensity (Bytes / Corrupt) <span id="val-intensity">4</span></label>
+      <input type="range" id="intensity" min="1" max="50" value="4">
+    </div>
+    <div class="control-group">
+      <label>Blast Multiplier <span id="val-blast">5x</span></label>
+      <input type="range" id="blast-mult" min="2" max="20" value="5">
+    </div>
+    <div class="control-group">
+      <label>Max Frozen Addresses <span id="val-freeze">16</span></label>
+      <input type="range" id="max-freeze" min="1" max="64" value="16">
+    </div>
+  </div>
+
+  <div class="checks">
+    <label><input type="checkbox" id="dom-ram" checked> CPU RAM (Physics/Player)</label>
+    <label><input type="checkbox" id="dom-vram" checked> PPU VRAM (Tiles/Colors)</label>
+    <label><input type="checkbox" id="dom-oam"> Sprite OAM (Objects)</label>
+  </div>
+
+  <div class="grid" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);">
+    <div class="control-group">
+      <label>Auto-Corrupt Delay (Seconds)</label>
+      <input type="number" id="auto-sec" min="0.1" max="60" step="0.1" value="1.5">
+    </div>
+    <div class="control-group">
+      <label>Auto-Corrupt Action</label>
+      <select id="auto-mode">
+        <option value="corrupt">Normal Corrupt</option>
+        <option value="blast">Heavy Blast</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<style>
+  .touch-pad { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; gap: 10px; padding: 6px; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 4px; }
+  .dpad button, .ab-btns button, .sys-btns button { min-width: 0; padding: 0; background: #262632; border-radius: 8px; font-size: 0.85rem; touch-action: manipulation; }
+  .dpad button.pressed, .ab-btns button.pressed, .sys-btns button.pressed { background: var(--accent); }
+  .sys-btns { display: flex; flex-direction: column; gap: 8px; }
+  .sys-btns button { width: 64px; height: 32px; font-size: 0.72rem; }
+  .ab-btns { display: flex; gap: 10px; }
+  .ab-btns button { width: 54px; height: 54px; border-radius: 50%; font-size: 1rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>NESWRTC</h1>
+  <p>Nintendo Entertainment System Web Real-Time Corruptor</p>
+</header>
+
+<div class="card">
+  <details open>
+    <summary>How to Use &amp; Credits</summary>
+    <p><strong>NESWRTC</strong> is a browser-based, NES-only real-time corruptor powered by <strong>JSNES</strong>. Inspired by the desktop <strong>Real-Time Corruptor (RTC / RTCV)</strong> by Redscientist Labs, it brings live memory corruption to phones, Chromebooks, and low-end devices just for fun.</p>
+    <ul>
+      <li><strong>Step 1:</strong> Pick your engine, intensity, and memory domains below (or tweak them live while playing).</li>
+      <li><strong>Step 2:</strong> Tap <strong>Load .NES Game ROM</strong> at the bottom to pick your legally obtained NES game file.</li>
+      <li><strong>Step 3:</strong> Hit <strong>Corrupt</strong>, <strong>Blast</strong>, or <strong>Auto</strong> to mutate live game memory without crashing the core!</li>
+      <li><strong>PC Shortcuts:</strong> Press <strong>C</strong> to Corrupt, <strong>Shift + C</strong> to Blast, and <strong>Backspace + C</strong> to toggle Auto-Corrupt.</li>
+      <li><strong>Game Controls:</strong> PC uses <strong>Arrow Keys</strong> (D-Pad), <strong>Z</strong> (B), <strong>X</strong> (A), <strong>Enter</strong> (Start), and <strong>Shift</strong> (Select).</li>
+    </ul>
+    <div id="xbox-banner" class="xbox-note">
+      <strong>Xbox Edge Detected:</strong> Xbox isn't officially supported, so NESWRTC is using default Xbox gamepad mappings. Press the Menu button on your controller and select <strong>Use Game Controls</strong> (if available) to play!
+    </div>
+  </details>
+</div>
+<div class="card" id="emu-card">
+  <h2>
+    <span>Emulator Viewport</span>
+    <span style="display:flex; gap:5px; flex-wrap:wrap;">
+      <button id="btn-reset" style="flex:0; min-width:auto; padding:4px 8px; font-size:0.75rem;">Reset</button>
+      <button id="btn-power" style="flex:0; min-width:auto; padding:4px 8px; font-size:0.75rem; background:#4a1c1c; border-color:#7a2e2e;">Power Off</button>
+      <button id="btn-toggle-pad" style="flex:0; min-width:auto; padding:4px 8px; font-size:0.75rem;">Hide Pad</button>
+      <button id="btn-fullscreen" style="flex:0; min-width:auto; padding:4px 8px; font-size:0.75rem;">Fullscreen</button>
+    </span>
+  </h2>
+  <div class="screen-wrap" id="screen-container">
+    <canvas id="nes-canvas" width="256" height="240"></canvas>
+  </div>
+  <div id="status-bar">Waiting for .NES ROM...</div>
+
+  <div class="btn-row">
+    <button id="btn-corrupt" class="btn-corrupt">Corrupt (C)</button>
+    <button id="btn-blast" class="btn-blast">Blast (Shift+C)</button>
+    <button id="btn-auto">Auto: OFF</button>
+  </div>
+
+  <div class="hud-strip">
+    <div class="mut-counter">Mutated: <span id="mut-count">0</span></div>
+    <div class="timer-box" id="auto-bar-box">
+      <div class="timer-fill" id="auto-bar-fill"></div>
+    </div>
+  </div>
+
+  <div class="touch-pad" id="touch-pad">
+    <div class="dpad">
+      <div></div>
+      <button data-btn="UP">▲</button>
+      <div></div>
+      <button data-btn="LEFT">◀</button>
+      <div></div>
+      <button data-btn="RIGHT">▶</button>
+      <div></div>
+      <button data-btn="DOWN">▼</button>
+      <div></div>
+    </div>
+    <div class="sys-btns">
+      <button data-btn="SELECT">SELECT</button>
+      <button data-btn="START">START</button>
+    </div>
+    <div class="ab-btns">
+      <button data-btn="B">B</button>
+      <button data-btn="A">A</button>
+    </div>
+  </div>
+
+  <div class="btn-row harvester-row">
+    <button id="btn-save">Save State</button>
+    <button id="btn-load">Load State</button>
+    <button id="btn-reroll">Load + Corrupt</button>
+    <button id="btn-unfreeze">Unfreeze All (0)</button>
+  </div>
+</div>
+
+<div class="card" style="text-align:center;">
+  <label for="rom-input" class="file-btn" style="display:block; background: var(--accent); border-color: var(--accent); font-size:1rem; padding:12px;">
+    📁 Load .NES Game ROM
+  </label>
+  <input type="file" id="rom-input" accept=".nes,application/octet-stream">
+  <p style="font-size:0.75rem; color:var(--muted); margin-top:6px;">Supply your own legally obtained .nes ROM file. Runs 100% locally in your browser.</p>
+</div>
+
+<script>
+
+  // Detect Xbox Edge
+  if (/Xbox/i.test(navigator.userAgent)) {
+    document.getElementById('xbox-banner').style.display = 'block';
+  }
+
+  const canvas = document.getElementById('nes-canvas');
+  const ctx = canvas.getContext('2d');
+  const imgData = ctx.createImageData(256, 240);
+  const buf32 = new Uint32Array(imgData.data.buffer);
+  const statusEl = document.getElementById('status-bar');
+  const mutCountEl = document.getElementById('mut-count');
+
+  let nes = null;
+  let running = false;
+  let animId = null;
+  let savedState = null;
+  let frozenBytes = [];
+  let currentRomData = null;
+  let currentRomName = '';
+  let totalMutated = 0;
+
+  function setMutated(val) {
+    totalMutated = val;
+    mutCountEl.textContent = totalMutated;
+  }
+
+  // Web Audio setup
+  let audioCtx = null;
+  const audioBuffer = [];
+  function initAudio() {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 });
+      const scriptNode = audioCtx.createScriptProcessor(2048, 0, 2);
+      scriptNode.onaudioprocess = (e) => {
+        const left = e.outputBuffer.getChannelData(0);
+        const right = e.outputBuffer.getChannelData(1);
+        for (let i = 0; i < left.length; i++) {
+          if (audioBuffer.length >= 2) {
+            left[i] = audioBuffer.shift();
+            right[i] = audioBuffer.shift();
+          } else {
+            left[i] = 0;
+            right[i] = 0;
+          }
+        }
+      };
+      scriptNode.connect(audioCtx.destination);
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  function createNES() {
+    nes = new jsnes.NES({
+      onFrame: (frameBuffer) => {
+        for (let i = 0; i < frameBuffer.length; i++) {
+          buf32[i] = 0xFF000000 | frameBuffer[i];
+        }
+        ctx.putImageData(imgData, 0, 0);
+      },
+      onAudioSample: (left, right) => {
+        if (audioBuffer.length < 16384) {
+          audioBuffer.push(left, right);
+        }
+      }
+    });
+  }
+
+  function frameLoop() {
+    if (!running || !nes) return;
+    nes.frame();
+    applyFrozenBytes();
+    animId = requestAnimationFrame(frameLoop);
+  }
+
+  function bootRom(romData, romName) {
+    if (animId) cancelAnimationFrame(animId);
+    audioBuffer.length = 0;
+    frozenBytes = [];
+    savedState = null;
+    setMutated(0);
+    updateFreezeBtn();
+    createNES();
+    nes.loadROM(romData);
+    currentRomData = romData;
+    currentRomName = romName;
+    running = true;
+    statusEl.textContent = 'Running: ' + romName;
+    frameLoop();
+  }
+
+  document.getElementById('rom-input').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    initAudio();
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        bootRom(ev.target.result, file.name);
+      } catch (err) {
+        statusEl.textContent = 'Error loading ROM: ' + err.message;
+      }
+      e.target.value = '';
+    };
+    reader.readAsBinaryString(file);
+  });
+
+  // Reset Button
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    if (!currentRomData) { statusEl.textContent = 'No game loaded to reset!'; return; }
+    initAudio();
+    bootRom(currentRomData, currentRomName);
+    statusEl.textContent = 'Console Reset: ' + currentRomName;
+  });
+
+  // Power Off Button
+  document.getElementById('btn-power').addEventListener('click', () => {
+    if (!running && !nes) return;
+    running = false;
+    if (animId) cancelAnimationFrame(animId);
+    if (typeof autoRunning !== 'undefined' && autoRunning) toggleAutoCorrupt();
+    nes = null;
+    currentRomData = null;
+    currentRomName = '';
+    frozenBytes = [];
+    savedState = null;
+    audioBuffer.length = 0;
+    setMutated(0);
+    updateFreezeBtn();
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, 256, 240);
+    statusEl.textContent = 'Console Powered Off. Load a .NES ROM to play.';
+  });
+
+  function getActiveDomains() {
+    if (!nes) return [];
+    const domains = [];
+    if (document.getElementById('dom-ram').checked && nes.cpu && nes.cpu.mem) {
+      domains.push({ name: 'RAM', arr: nes.cpu.mem, min: 0x0000, max: 0x07FF });
+    }
+    if (document.getElementById('dom-vram').checked && nes.ppu && nes.ppu.vramMem) {
+      domains.push({ name: 'VRAM', arr: nes.ppu.vramMem, min: 0x0000, max: 0x2FFF });
+    }
+    if (document.getElementById('dom-oam').checked && nes.ppu && nes.ppu.spriteMem) {
+      domains.push({ name: 'OAM', arr: nes.ppu.spriteMem, min: 0x0000, max: 0x00FF });
+    }
+    return domains;
+  }
+
+  function applyFrozenBytes() {
+    for (let i = 0; i < frozenBytes.length; i++) {
+      const item = frozenBytes[i];
+      item.arr[item.addr] = item.val;
+    }
+  }
+
+  function updateFreezeBtn() {
+    document.getElementById('btn-unfreeze').textContent = `Unfreeze All (${frozenBytes.length})`;
+  }
+
+  function triggerCorruption(isBlast = false) {
+    if (!nes || !running) {
+      statusEl.textContent = 'Load a .NES ROM first!';
+      return;
+    }
+    const domains = getActiveDomains();
+    if (domains.length === 0) {
+      statusEl.textContent = 'Select at least one memory domain!';
+      return;
+    }
+    const engine = document.getElementById('engine-select').value;
+    const baseIntensity = parseInt(document.getElementById('intensity').value, 10);
+    const mult = parseInt(document.getElementById('blast-mult').value, 10);
+    const maxFreeze = parseInt(document.getElementById('max-freeze').value, 10);
+    const count = isBlast ? baseIntensity * mult : baseIntensity;
+
+    for (let i = 0; i < count; i++) {
+      const dom = domains[Math.floor(Math.random() * domains.length)];
+      const addr = dom.min + Math.floor(Math.random() * (dom.max - dom.min + 1));
+
+      if (engine === 'nightmare') {
+        dom.arr[addr] = Math.floor(Math.random() * 256);
+      } else if (engine === 'freeze') {
+        if (frozenBytes.length >= maxFreeze) frozenBytes.shift();
+        frozenBytes.push({ arr: dom.arr, addr: addr, val: dom.arr[addr] });
+      } else if (engine === 'distortion') {
+        const offset = Math.floor(Math.random() * 17) - 8;
+        const src = Math.max(dom.min, Math.min(dom.max, addr + offset));
+        dom.arr[addr] = dom.arr[src];
+      } else if (engine === 'pipe') {
+        const srcDom = domains[Math.floor(Math.random() * domains.length)];
+        const srcAddr = srcDom.min + Math.floor(Math.random() * (srcDom.max - srcDom.min + 1));
+        dom.arr[addr] = srcDom.arr[srcAddr];
+      }
+    }
+    setMutated(totalMutated + count);
+    updateFreezeBtn();
+    statusEl.textContent = `${isBlast ? 'BLAST' : 'Corrupt'} [${engine.toUpperCase()}]: ${count} bytes mutated`;
+  }
+
+  // Glitch Harvester Save / Load / Reroll
+  document.getElementById('btn-save').addEventListener('click', () => {
+    if (!nes || !running) return;
+    savedState = nes.toJSON();
+    statusEl.textContent = 'Savestate captured!';
+  });
+
+  document.getElementById('btn-load').addEventListener('click', () => {
+    if (!nes || !savedState) { statusEl.textContent = 'No savestate saved yet!'; return; }
+    nes.fromJSON(savedState);
+    statusEl.textContent = 'Savestate loaded!';
+  });
+
+  document.getElementById('btn-reroll').addEventListener('click', () => {
+    if (!nes || !savedState) { statusEl.textContent = 'Save a state first to Reroll!'; return; }
+    nes.fromJSON(savedState);
+    triggerCorruption(false);
+  });
+
+  document.getElementById('btn-unfreeze').addEventListener('click', () => {
+    frozenBytes = [];
+    updateFreezeBtn();
+    statusEl.textContent = 'All frozen bytes released.';
+  });
+
+  // Slider live readouts
+  document.getElementById('intensity').oninput = (e) => document.getElementById('val-intensity').textContent = e.target.value;
+  document.getElementById('blast-mult').oninput = (e) => document.getElementById('val-blast').textContent = e.target.value + 'x';
+  document.getElementById('max-freeze').oninput = (e) => document.getElementById('val-freeze').textContent = e.target.value;
+
+  // Corrupt, Blast & Auto-Corrupt with Green-to-Red Countdown Bar & Explosion Animations
+  document.getElementById('btn-corrupt').addEventListener('click', () => triggerCorruption(false));
+  document.getElementById('btn-blast').addEventListener('click', () => triggerCorruption(true));
+
+  let autoRunning = false;
+  let autoRafId = null;
+  let autoLastTick = 0;
+  const btnAuto = document.getElementById('btn-auto');
+  const barBox = document.getElementById('auto-bar-box');
+  const barFill = document.getElementById('auto-bar-fill');
+
+  function autoBarLoop(now) {
+    if (!autoRunning) return;
+    const sec = Math.max(0.1, parseFloat(document.getElementById('auto-sec').value) || 1.5);
+    const delayMs = sec * 1000;
+    const isBlast = document.getElementById('auto-mode').value === 'blast';
+    let elapsed = now - autoLastTick;
+
+    if (elapsed >= delayMs) {
+      triggerCorruption(isBlast);
+      autoLastTick = now;
+      elapsed = 0;
+    }
+
+    const remainRatio = Math.max(0, 1 - (elapsed / delayMs));
+    const hue = Math.round(remainRatio * 120); // 120 = Green, 0 = Red
+    barFill.style.width = (remainRatio * 100) + '%';
+    barFill.style.backgroundColor = `hsl(${hue}, 85%, 48%)`;
+    autoRafId = requestAnimationFrame(autoBarLoop);
+  }
+
+  function toggleAutoCorrupt() {
+    if (autoRunning) {
+      autoRunning = false;
+      if (autoRafId) cancelAnimationFrame(autoRafId);
+      btnAuto.textContent = 'Auto: OFF';
+      btnAuto.classList.remove('btn-active');
+      barBox.classList.remove('explode-in');
+      void barBox.offsetWidth;
+      barBox.classList.add('explode-out');
+      setTimeout(() => { if (!autoRunning) barBox.style.display = 'none'; }, 420);
+      statusEl.textContent = 'Auto-Corrupt stopped.';
+    } else {
+      const sec = Math.max(0.1, parseFloat(document.getElementById('auto-sec').value) || 1.5);
+      const isBlast = document.getElementById('auto-mode').value === 'blast';
+      autoRunning = true;
+      btnAuto.textContent = `Auto: ON (${sec}s)`;
+      btnAuto.classList.add('btn-active');
+      barBox.classList.remove('explode-out');
+      barBox.style.display = 'block';
+      void barBox.offsetWidth;
+      barBox.classList.add('explode-in');
+      barFill.style.width = '100%';
+      barFill.style.backgroundColor = 'hsl(120, 85%, 48%)';
+      triggerCorruption(isBlast);
+      autoLastTick = performance.now();
+      autoRafId = requestAnimationFrame(autoBarLoop);
+    }
+  }
+  btnAuto.addEventListener('click', toggleAutoCorrupt);
+
+  // Fullscreen & Touch Pad toggle
+  document.getElementById('btn-fullscreen').addEventListener('click', () => {
+    const card = document.getElementById('emu-card');
+    if (!document.fullscreenElement) {
+      (card.requestFullscreen || card.webkitRequestFullscreen).call(card).catch(() => {});
+    } else {
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    }
+  });
+
+  document.getElementById('btn-toggle-pad').addEventListener('click', (e) => {
+    const pad = document.getElementById('touch-pad');
+    const hidden = pad.style.display === 'none';
+    pad.style.display = hidden ? 'flex' : 'none';
+    e.target.textContent = hidden ? 'Hide Pad' : 'Show Pad';
+  });
+
+  function getBtnCode(name) {
+    if (typeof jsnes === 'undefined') return null;
+    const c = jsnes.Controller;
+    const map = { UP: c.BUTTON_UP, DOWN: c.BUTTON_DOWN, LEFT: c.BUTTON_LEFT, RIGHT: c.BUTTON_RIGHT, A: c.BUTTON_A, B: c.BUTTON_B, START: c.BUTTON_START, SELECT: c.BUTTON_SELECT };
+    return map[name];
+  }
+
+  let backspaceHeld = false;
+  const keyToName = {
+    ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT',
+    KeyZ: 'B', KeyX: 'A', Enter: 'START', ShiftLeft: 'SELECT', ShiftRight: 'SELECT'
+  };
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Backspace') backspaceHeld = true;
+    if (e.code === 'KeyC') {
+      e.preventDefault();
+      if (backspaceHeld) toggleAutoCorrupt();
+      else if (e.shiftKey) triggerCorruption(true);
+      else triggerCorruption(false);
+      return;
+    }
+    const btnName = keyToName[e.code];
+    if (nes && btnName) {
+      e.preventDefault();
+      nes.buttonDown(1, getBtnCode(btnName));
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Backspace') backspaceHeld = false;
+    const btnName = keyToName[e.code];
+    if (nes && btnName) {
+      nes.buttonUp(1, getBtnCode(btnName));
+    }
+  });
+
+  document.querySelectorAll('#touch-pad button').forEach((btn) => {
+    const btnName = btn.dataset.btn;
+    const press = (e) => {
+      e.preventDefault();
+      btn.classList.add('pressed');
+      if (nes) nes.buttonDown(1, getBtnCode(btnName));
+    };
+    const release = (e) => {
+      e.preventDefault();
+      btn.classList.remove('pressed');
+      if (nes) nes.buttonUp(1, getBtnCode(btnName));
+    };
+    btn.addEventListener('touchstart', press, { passive: false });
+    btn.addEventListener('touchend', release);
+    btn.addEventListener('mousedown', press);
+    btn.addEventListener('mouseup', release);
+    btn.addEventListener('mouseleave', release);
+  });
+</script>
+</body>
+</html>
+
